@@ -678,7 +678,7 @@ function render(st) {
   $('day').innerHTML = opts.map(function (d) {
     return '<option value="' + d + '"' + (d === st.day ? ' selected' : '') + '>' + fmtDay(d) + (d === opts[0] && st.isToday && d === st.day ? '（今日）' : '') + '</option>';
   }).join('');
-  if (st.since && st.today) $('range').textContent = '直近10日分（' + +st.since.slice(4, 6) + '/' + +st.since.slice(6, 8) + '〜' + +st.today.slice(4, 6) + '/' + +st.today.slice(6, 8) + '）を表示';
+  if (st.since && st.today) $('range').textContent = '選べる日付：直近10日（' + +st.since.slice(4, 6) + '/' + +st.since.slice(6, 8) + '〜' + +st.today.slice(4, 6) + '/' + +st.today.slice(6, 8) + '）';
   if (st.csvUrl) { $('csv').href = st.csvUrl; $('csv').hidden = false; }
   $('upd').className = 'upd';
   $('upd').textContent = hm(st.updated) + ' 更新' + (st.isToday ? '・1分ごとに自動更新' : '');
