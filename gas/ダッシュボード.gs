@@ -29,7 +29,7 @@
  *
  * ■ 看板回収
  *   スキャン画面の「看板回収チェック」が 看板回収 タブに書く（1パレット1行）。ここでは
- *   まだ戻っていない看板（全期間）と、選んだ日の回収を出す。「回収済みにする」はこの画面から 看板回収 タブに書く
+ *   まだ戻っていない看板（直近10日分）と、選んだ日の回収を出す。「回収済みにする」はこの画面から 看板回収 タブに書く
  *   （看板をなくした・使い始める前のパレット、の片付け用。ユーザーIDは Dashboard、方法は 手動）。
  */
 
@@ -40,6 +40,7 @@ var COLLECT_HEADER = ['パレット番号', '運送会社名', '箱数', '回収
 var TZ = 'Asia/Tokyo';
 var CACHE_SEC = 30;
 var DATE_LIST_MAX = 60;
+var KEEP_DAYS = 10;   // 読むのは直近10日分（今日を含む）。それより前の実績・未回収の看板は出さない
 
 function doGet(e) {
   var day = e && e.parameter && e.parameter.csv;
@@ -114,10 +115,37 @@ function csvOf(day, place) {
     .downloadAsFile('pallet-scan_' + day + (place ? '_' + place : '') + '.csv');
 }
 
+/* スキャン記録は直近 KEEP_DAYS 日（今日を含む）の行だけ読む。記録は日付順に並んでいる（パレット番号の頭8桁＝確定日）ので、
+   その日付の最初の行を二分探索で探し、そこから下だけ読む。見つけた行は覚えておき、次は前後2行だけ見て確かめる */
+function sinceDay() {
+  return Utilities.formatDate(new Date(Date.now() - (KEEP_DAYS - 1) * 86400000), TZ, 'yyyyMMdd');
+}
 function readLog() {
   var sh = SpreadsheetApp.getActive().getSheetByName(SHEET_LOG);
-  if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues();
+  if (!sh) return [];
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  var from = firstRowSince(sh, sinceDay(), last);
+  if (from > last) return [];
+  return sh.getRange(from, 1, last - from + 1, 7).getValues();
+}
+function firstRowSince(sh, since, last) {
+  var dayAt = function (row) { return String(sh.getRange(row, 1).getValue()).slice(0, 8); };
+  var cache = CacheService.getScriptCache(), key = 'from:' + since;
+  var hit = +cache.get(key) || 0;
+  if (hit >= 2 && hit <= last) {
+    var two = sh.getRange(hit === 2 ? 2 : hit - 1, 1, hit === 2 ? 1 : 2, 1).getValues();
+    var ok = hit === 2 ? String(two[0][0]).slice(0, 8) >= since
+                       : String(two[0][0]).slice(0, 8) < since && String(two[1][0]).slice(0, 8) >= since;
+    if (ok) return hit;
+  }
+  var lo = 2, hi = last + 1;   // since 以降の最初の行（無ければ last + 1）
+  while (lo < hi) {
+    var mid = Math.floor((lo + hi) / 2);
+    if (dayAt(mid) < since) lo = mid + 1; else hi = mid;
+  }
+  if (lo <= last) cache.put(key, String(lo), 21600);
+  return lo;
 }
 
 /* rows: [パレット番号, 運送会社名, 箱数, 回収日時, ユーザーID, 方法] */
@@ -165,7 +193,7 @@ function byCd(a, b) {
   return x !== y ? x - y : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }
 
-/* まだ戻っていない看板（全期間、運送会社ごと）と、day に回収した分（同じ時刻・同じ人・同じ運送会社を1回とする）。
+/* まだ戻っていない看板（読んだ範囲＝直近10日分、運送会社ごと）と、day に回収した分（同じ時刻・同じ人・同じ運送会社を1回とする）。
    箱数はスキャン記録から数える（同じパレットに同じ箱が2行あっても1箱） */
 function buildKanban(rows, crows, day) {
   var got = {}, done = {}, order = [], mine = {};
@@ -337,6 +365,7 @@ function buildStats(allRows, day, today, crows, place, printed) {
     day: day,
     isToday: day === today,
     dates: Object.keys(dates).sort().reverse().slice(0, DATE_LIST_MAX),
+    since: sinceDay(), today: today,
     totals: { pallets: palletList.length, boxes: boxes, people: userList.length, first: first, last: last,
               unprinted: palletList.filter(function (p) { return !p.printed; }).length },
     byPlace: place ? [] : splitByPlace(allRows, day),
@@ -506,6 +535,7 @@ var PAGE = `<!doctype html>
   <h1>パレットスキャン実績</h1>
   <div class="seg" id="places" role="group" aria-label="場所" hidden></div>
   <select id="day" aria-label="日付"></select>
+  <span class="upd" id="range"></span>
   <a class="btn" id="csv" target="_blank" rel="noopener" hidden>CSV</a>
   <span class="upd" id="upd">読み込み中…</span>
 </header>
@@ -546,7 +576,7 @@ var PAGE = `<!doctype html>
 <main id="kb" hidden>
   <section class="card wide">
     <div class="tiles t4">
-      <div class="tile" id="kLeftBox"><div class="v num" id="kLeft">—</div><div class="k">まだ戻っていない看板数（全期間）</div></div>
+      <div class="tile" id="kLeftBox"><div class="v num" id="kLeft">—</div><div class="k">まだ戻っていない看板数（直近10日）</div></div>
       <div class="tile"><div class="v num" id="kLeftB">—</div><div class="k">その箱数</div></div>
       <div class="tile"><div class="v num" id="kDone">—</div><div class="k">この日に回収した看板数</div></div>
       <div class="tile"><div class="v num" id="kDoneB">—</div><div class="k">その箱数</div></div>
@@ -648,6 +678,7 @@ function render(st) {
   $('day').innerHTML = opts.map(function (d) {
     return '<option value="' + d + '"' + (d === st.day ? ' selected' : '') + '>' + fmtDay(d) + (d === opts[0] && st.isToday && d === st.day ? '（今日）' : '') + '</option>';
   }).join('');
+  if (st.since && st.today) $('range').textContent = '直近10日分（' + +st.since.slice(4, 6) + '/' + +st.since.slice(6, 8) + '〜' + +st.today.slice(4, 6) + '/' + +st.today.slice(6, 8) + '）を表示';
   if (st.csvUrl) { $('csv').href = st.csvUrl; $('csv').hidden = false; }
   $('upd').className = 'upd';
   $('upd').textContent = hm(st.updated) + ' 更新' + (st.isToday ? '・1分ごとに自動更新' : '');
