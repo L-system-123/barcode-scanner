@@ -442,6 +442,7 @@ var PAGE = `<!doctype html>
   .chart .lbl { font-size: 12px; fill: var(--ink); font-weight: 700; }
   .chart .gl { stroke: var(--grid); stroke-width: 1; }
   .chart .b { fill: var(--bar); }
+  .chart .b, .chart .lbl, .chart .ax { pointer-events: none; }   /* 棒・数字がマウスを奪うと、透明な当たり枠から出た扱いになって詳細が消える */
   .chart .hit { fill: transparent; cursor: default; }
   .chart .hit:hover + .b { opacity: .75; }
   .tip { position: absolute; pointer-events: none; background: var(--ink); color: #003369; font-size: 12.5px;
