@@ -317,6 +317,7 @@
   .cogrid button b { font-size: 17px; }
   .cogrid button span { font-size: 11.5px; color: var(--ink-2); }
   .cogrid button.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .cogrid button.dim { opacity: .5; }
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 70;
     width: calc(100% - 32px); max-width: 480px; background: #222; color: #fff;
@@ -1482,7 +1483,7 @@ function handle(raw, decodeMs, format, skipFilter) {
     raiseAlert('warn', '運送会社を選択してください',
       '「このパレットの運送会社」で運送会社を選択してから読み取ってください。\n' + code + ' は件数に含めていません');
 
-  } else if (band.name !== selCo) {
+  } else if (band.name !== selCo && !selAny()) {
     /* 混載。これが検出したかったもの（1枚目でも止める） */
     verdict = '混載 — ' + band.name;
     vcolor = '#d03a3a';
@@ -1491,8 +1492,10 @@ function handle(raw, decodeMs, format, skipFilter) {
 
   } else {
     if (!pallet.carrier) {
-      /* 1枚目。確定時に送る配送CDはこの箱の判定結果から取る */
-      pallet.carrier = band;
+      /* 1枚目。確定時に送る配送CDはこの箱の判定結果から取る。
+         すべて可の運送会社は、箱ではなく選んだ運送会社として記録する */
+      var sc = selAny() ? coOf(selCo) : null;
+      pallet.carrier = sc ? { name: sc.name, cd: sc.cd, color: sc.color } : band;
       $('commitPallet').disabled = false;
     }
     pallet.seen[code] = true;
@@ -1697,7 +1700,9 @@ function setMaster(list) {
 
 /* ===== 運送会社の選択 =====
    名前で選び、名前で照合する（看板回収と同じく、配送CDの違いは問わない）。
-   一覧の上段は最近使った4社、下段は配送CD順（配送CDの無いものは最後） */
+   一覧の上段は最近使った4社、下段は配送CD順（配送CDの無いものは最後）。
+   マスタの「扱い」（use）: unused=一覧の一番下に薄く出す / hidden=一覧に出さない /
+   any=どの箱でも数え、混載の照合をしない（イレギュラー用） */
 var selCo = lsGet(KEY.carrier) || '';
 var RECENT_MAX = 4;
 function setSelCo(name) {
@@ -1709,7 +1714,8 @@ function coChoices() {
   CARRIERS.forEach(function (c, i) {
     if (!c.name || seen[c.name]) return;
     seen[c.name] = true;
-    list.push({ name: c.name, cd: c.cd || '', color: c.color || '', i: i });
+    if (c.use === 'hidden') return;
+    list.push({ name: c.name, cd: c.cd || '', color: c.color || '', use: c.use || '', i: i });
   });
   return list.sort(function (a, b) {
     if (!a.cd !== !b.cd) return a.cd ? -1 : 1;
@@ -1721,6 +1727,10 @@ function coOf(name) {
   var l = coChoices();
   for (var i = 0; i < l.length; i++) if (l[i].name === name) return l[i];
   return null;
+}
+function selAny() {
+  var c = selCo ? coOf(selCo) : null;
+  return !!(c && c.use === 'any');
 }
 function recentCos() {
   var r = [];
@@ -1740,7 +1750,7 @@ function renderPick() {
 function coButton(c) {
   var b = document.createElement('button');
   b.type = 'button';
-  if (c.name === selCo) b.className = 'on';
+  b.className = (c.name === selCo ? 'on ' : '') + (c.use === 'unused' ? 'dim' : '');
   if (c.color) b.style.setProperty('--c', c.color);
   var nm = document.createElement('b');
   nm.textContent = c.name;              /* 社名はシートから来るので textContent で入れる */
@@ -1774,7 +1784,9 @@ $('pPick').onclick = function () {
   var host = $('coList');
   host.innerHTML = '';
   coGroup(host, '最近使った運送会社', recentCos().map(coOf));
-  coGroup(host, 'すべて（配送CD順）', coChoices());
+  var all = coChoices();
+  coGroup(host, 'すべて（配送CD順）', all.filter(function (c) { return c.use !== 'unused'; }));
+  coGroup(host, '現在は使用なし', all.filter(function (c) { return c.use === 'unused'; }));
   asking = true;            /* 選んでいる間は読み取りを受け付けない */
   $('coSel').hidden = false;
   host.scrollTop = 0;

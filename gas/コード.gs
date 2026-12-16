@@ -67,7 +67,9 @@ var PROP_LOG_ID = 'LOG_SHEET_ID';
 var LOG_HEADER = ['パレット番号', '運送会社名', 'カートン管理番号', 'スキャン日時', '配送CD', 'ユーザーID', '場所'];
 var SHEET_PRINTED = 'ラベル印刷';
 var PRINTED_HEADER = ['パレット番号', '印刷日時', '種類'];
-var MASTER_HEADER = ['上4桁', '中4桁から', '中4桁まで', '配送CD', '名称', 'CD要', '色'];
+var MASTER_HEADER = ['上4桁', '中4桁から', '中4桁まで', '配送CD', '名称', 'CD要', '色', '扱い'];
+/* 扱い（H列）: 空欄=普段どおり / 使用なし=一覧の下に薄く出す / 非表示=一覧に出さない / すべて可=どの箱でも数える */
+var MASTER_USE = { '使用なし': 'unused', '非表示': 'hidden', 'すべて可': 'any' };
 var USERS_HEADER = ['ユーザーID', '名前', '有効', 'パスワード', '連続ミス', '最終ログイン', '備考'];
 /* ユーザー タブの列番号（1始まり） */
 var U_ID = 1, U_NAME = 2, U_ON = 3, U_HASH = 4, U_MISS = 5, U_LAST = 6, U_NOTE = 7;
@@ -297,6 +299,8 @@ function readMaster() {
     if (r[1] !== '' && r[2] !== '') rec.mid = [+r[1], +r[2]];
     if (r[5] === true || /^(1|true|要|必要|○|有)$/i.test(String(r[5]).trim())) rec.check = true;
     if (String(r[6]).trim()) rec.color = String(r[6]).trim();
+    var use = MASTER_USE[String(r[7] === undefined ? '' : r[7]).trim()];
+    if (use) rec.use = use;
     out.push(rec);
   });
   return out;
