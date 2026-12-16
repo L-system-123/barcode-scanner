@@ -285,6 +285,44 @@
   .askbtns { display: flex; gap: 10px; }
   .askbtns button { flex: 1 1 0; }
 
+  /* ---- 運送会社の選択 ---- */
+  .pick {
+    flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+    text-align: left; padding: 8px 12px; border: 2px solid var(--pc, var(--accent));
+    border-radius: 8px; background: var(--panel);
+  }
+  .pick.unset { border-style: dashed; border-color: var(--signal); }
+  .pick.unset .pv { color: var(--ink-2); font-size: 18px; }
+  .pickrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .pickrow .pv { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pchg { flex: none; font-size: 13px; font-weight: 700; color: var(--accent); }
+  .pchg::after { content: " ›"; }
+  .cosel {
+    position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.55);
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  .coselbox {
+    background: var(--panel); color: var(--ink); width: 100%; max-width: 560px; max-height: 88vh;
+    border-radius: 14px 14px 0 0; padding: 16px 16px 20px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .coselbox h2 { margin: 0; font-size: 18px; }
+  .cosub { font-size: 13px; color: var(--ink-2); }
+  .colist { overflow: auto; -webkit-overflow-scrolling: touch; }
+  .cogrp { font-size: 12px; font-weight: 700; color: var(--ink-2); margin: 10px 2px 6px; }
+  .cogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cogrid button {
+    text-align: left; padding: 10px 12px; border-left: 5px solid var(--c, var(--line));
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .cogrid button b { font-size: 17px; }
+  .cogrid button span { font-size: 11.5px; color: var(--ink-2); }
+  .cogrid button.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 70;
+    width: calc(100% - 32px); max-width: 480px; background: #222; color: #fff;
+    padding: 12px 14px; border-radius: 8px; font-size: 14px; line-height: 1.5; text-align: center;
+  }
+
   .reticle::before, .reticle::after {
     content: ""; position: absolute; left: -1px; right: -1px; height: 14px;
     border-left: 2px solid var(--signal); border-right: 2px solid var(--signal);
@@ -506,7 +544,7 @@
     </div>
     <div class="pbtns">
       <button id="kbCommit" class="go" disabled>回収を確定</button>
-      <button id="kbEnd">終わる</button>
+      <button id="kbEnd">終了</button>
     </div>
     <div class="sendstat" id="kbStat"></div>
     <table class="kblist"><tbody id="kbList"></tbody></table>
@@ -517,10 +555,13 @@
   </div>
 
   <div class="pallet" id="palletCard">
-    <div class="pcol">
+    <button type="button" class="pick unset" id="pPick">
       <span class="label">このパレットの運送会社</span>
-      <span class="pv" id="pCarrier">—</span>
-    </div>
+      <span class="pickrow">
+        <span class="pv" id="pCarrier">タップして選択</span>
+        <span class="pchg" id="pChg">選択</span>
+      </span>
+    </button>
     <div class="pcol pnum">
       <span class="label">件数</span>
       <span class="pv" id="pCount">0</span>
@@ -543,7 +584,7 @@
       <div class="alertmark" id="alertMark">!</div>
       <h2 id="alertTitle">—</h2>
       <p id="alertDetail"></p>
-      <button id="alertOk">確認した</button>
+      <button id="alertOk">確認</button>
     </div>
   </div>
 
@@ -551,11 +592,23 @@
     <div class="askbox">
       <p id="askMsg"></p>
       <div class="askbtns">
-        <button id="askNo">やめる</button>
+        <button id="askNo">キャンセル</button>
         <button id="askYes" class="go">OK</button>
       </div>
     </div>
   </div>
+
+  <!-- 運送会社の選択。選んだ運送会社は、変更するまでこの端末に残る -->
+  <div class="cosel" id="coSel" hidden role="dialog" aria-modal="true" aria-labelledby="coSelTitle">
+    <div class="coselbox">
+      <h2 id="coSelTitle">運送会社を選択</h2>
+      <div class="cosub">これから積むパレットの運送会社を選択してください</div>
+      <div class="colist" id="coList"></div>
+      <button id="coSelNo">キャンセル</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
 
   <div class="login" id="login" hidden>
     <div class="loginbox">
@@ -624,7 +677,7 @@
   <section class="card">
     <div class="cardhead">
       <h2>看板回収チェック</h2>
-      <button id="kbStart">始める</button>
+      <button id="kbStart">開始</button>
     </div>
     <div class="sub" style="margin:0">ドライバーが回収した看板のQRを読み、運送会社の混ざりと箱数の合計を確かめます</div>
   </section>
@@ -782,10 +835,10 @@ async function start() {
     });
   } catch (e) {
     var hint = e.name === 'NotAllowedError'
-      ? 'ブラウザで許可していない場合はアドレスバーのカメラ許可を確認。許可しているのにこれが出る場合は、このページを埋め込んでいる枠がカメラを許可していない。その時はHTMLを自前のHTTPS（GitHub Pages など）に置けば同じコードがそのまま動く。'
+      ? 'アドレスバーのカメラ許可を確認してください。許可しているのにこの表示が出る場合は、ブラウザの設定でこのページのカメラを許可してください。'
       : (e.name === 'NotFoundError'
-          ? 'この端末にカメラが見つからない。下の手入力欄で帯域判定だけ試せる。'
-          : 'カメラが他のアプリに掴まれている可能性がある。他のカメラアプリやタブを閉じて再試行。');
+          ? 'この端末にカメラが見つかりません。下の手入力欄で判定のみ行えます。'
+          : '他のアプリがカメラを使用している可能性があります。他のカメラアプリやタブを閉じて、再度お試しください。');
     fault('', '<code>' + e.name + '</code> ' + (e.message || ''), hint);
     $('engine').textContent = 'engine: 停止';
     return;
@@ -885,7 +938,7 @@ async function start() {
     showEngine();
     loopZXing();
   } else {
-    fault('', 'デコーダを読み込めなかった', 'ネットワークがCDNを遮断している可能性がある。');
+    fault('', '読み取り機能を読み込めませんでした', '通信が遮断されている可能性があります。通信状況を確認してください。');
   }
 }
 
@@ -1044,8 +1097,11 @@ function alarm(level) {
 }
 
 /* ===== パレット =====
-   1枚目のスキャンでそのパレットの運送会社が決まる。
-   以降それと違う会社が出たら混載。倒すまで警報を残す */
+   運送会社は読み取り前に画面で選ぶ（1枚目から取り違えに気づけるように）。
+   選んだ運送会社は確定後も端末に残り、変更する時だけ選び直す。
+   未選択で読んだ箱は数えない。1箱でも読んだ後は変更できない（破棄してから選ぶ）。
+   選んだ会社と違う箱が出たら混載。倒すまで警報を残す。
+   確定時に送る配送CDは、これまでどおり1枚目の箱の判定結果（pallet.carrier）を使う */
 var pallet = newPalletState();
 
 /* clientId はシートへの二重書き込み防止用。再送しても同じパレットだと分かるようにする */
@@ -1065,9 +1121,7 @@ function resetPallet() {
   soundAt = {};
   currentCode = '';
   clearAlert();
-  $('pCarrier').textContent = '—';
-  $('pCarrier').style.color = '';
-  $('palletCard').style.removeProperty('--pc');
+  renderPick();
   $('pCount').textContent = '0';
   $('log').innerHTML = '';
   cleared = true;
@@ -1166,14 +1220,14 @@ function grabROI() {
 
 $('newPallet').onclick = async function () {
   armAudio();
-  if (pallet.count && !await ask('このパレットの読み取り ' + pallet.count + ' 件を破棄しますか？\nシートには書き込みません', '破棄する')) return;
+  if (pallet.count && !await ask('このパレットの読み取り ' + pallet.count + ' 件を破棄しますか？\nシートには書き込みません', '破棄')) return;
   resetPallet();
 };
 $('commitPallet').onclick = async function () {
   armAudio();
   if (!pallet.count || !pallet.carrier) return;
   if (needPlace()) return;
-  if (!await ask(pallet.carrier.name + ' / ' + pallet.count + ' 件でパレットを確定しますか？', '確定する')) return;
+  if (!await ask(pallet.carrier.name + ' / ' + pallet.count + ' 件でパレットを確定しますか？', '確定')) return;
   if (!pallet.count || !pallet.carrier) return;
   /* 先に送信待ちに積んでから画面を空にする。通信を待たずに次のパレットへ進めるように。
      送れなかった分は端末に残り、次の確定・ログイン・通信復帰の時に送り直す */
@@ -1410,7 +1464,7 @@ function handle(raw, decodeMs, format, skipFilter) {
     /* 二度読み。積付けミスの兆候なので止める */
     verdict = '同じ管理番号 — 読み取り済み';
     vcolor = '#f0b300';
-    raiseAlert('warn', '同じ管理番号', code + ' はこのパレットで読み取り済みです（' + pallet.count + '件目まで計上済み）。件数には足していません');
+    raiseAlert('warn', '同じ管理番号', code + ' はこのパレットで読み取り済みです（' + pallet.count + '件目まで計上済み）。件数に含めていません');
 
   } else if (doneCodes[code]) {
     /* 直近7日に確定したパレットに入っている箱（自分・他の人とも） */
@@ -1419,32 +1473,28 @@ function handle(raw, decodeMs, format, skipFilter) {
     vcolor = '#f0b300';
     raiseAlert('warn', 'スキャン済み',
       code + ' は' + (dn.pallet ? ' パレット ' + dn.pallet : ' 未送信のパレット') + (dn.user ? '（' + dn.user + '）' : '') +
-      ' で確定済みです。件数には足していません');
+      ' で確定済みです。件数に含めていません');
 
-  } else if (!pallet.carrier) {
-    /* 1枚目。このパレットの運送会社が決まる */
-    pallet.carrier = band;
-    pallet.seen[code] = true;
-    pallet.items.push({ code: code, at: Date.now() });
-    pallet.count++;
-    $('commitPallet').disabled = false;
-    verdict = band.name + ' — このパレットの基準に設定';
-    vcolor = band.color;
-    $('pCarrier').textContent = band.name;
-    $('pCarrier').style.color = band.color || '';
-    if (band.color) $('palletCard').style.setProperty('--pc', band.color);
-    $('pCount').textContent = pallet.count;
-    added = true;
-    if (shouldSound(code)) beep();
+  } else if (!selCo) {
+    /* 運送会社を選ぶ前に読んだ箱は数えない */
+    verdict = '運送会社が未選択 — 件数に含めていません';
+    vcolor = '#f0b300';
+    raiseAlert('warn', '運送会社を選択してください',
+      '「このパレットの運送会社」で運送会社を選択してから読み取ってください。\n' + code + ' は件数に含めていません');
 
-  } else if (band.name !== pallet.carrier.name) {
-    /* 混載。これが検出したかったもの */
+  } else if (band.name !== selCo) {
+    /* 混載。これが検出したかったもの（1枚目でも止める） */
     verdict = '混載 — ' + band.name;
     vcolor = '#d03a3a';
     raiseAlert('danger', '運送会社が違う',
-      code + ' は「' + band.name + '」。このパレットは「' + pallet.carrier.name + '」です');
+      code + ' は「' + band.name + '」です。\nこのパレットは「' + selCo + '」です');
 
   } else {
+    if (!pallet.carrier) {
+      /* 1枚目。確定時に送る配送CDはこの箱の判定結果から取る */
+      pallet.carrier = band;
+      $('commitPallet').disabled = false;
+    }
     pallet.seen[code] = true;
     pallet.items.push({ code: code, at: Date.now() });
     pallet.count++;
@@ -1471,7 +1521,7 @@ function handle(raw, decodeMs, format, skipFilter) {
     var rm = document.createElement('button');
     rm.className = 'rm';
     rm.textContent = '×';
-    rm.setAttribute('aria-label', code + ' を取り消す');
+    rm.setAttribute('aria-label', code + ' を削除');
     rm.onclick = function () { removeCarton(code, row); };
     row.lastChild.appendChild(rm);
   }
@@ -1484,7 +1534,7 @@ function handle(raw, decodeMs, format, skipFilter) {
    全部外したら運送会社も未決定に戻す */
 async function removeCarton(code, row) {
   if (!pallet.seen[code]) return;
-  if (!await ask(code + ' をこのパレットから外しますか？', '外す')) return;
+  if (!await ask(code + ' をこのパレットから削除しますか？', '削除')) return;
   if (!pallet.seen[code]) return;
   delete pallet.seen[code];
   pallet.items = pallet.items.filter(function (it) { return it.code !== code; });
@@ -1503,9 +1553,7 @@ async function removeCarton(code, row) {
 
   if (!pallet.count) {
     pallet.carrier = null;
-    $('pCarrier').textContent = '—';
-    $('pCarrier').style.color = '';
-    $('palletCard').style.removeProperty('--pc');
+    renderPick();
     $('commitPallet').disabled = true;
   }
 }
@@ -1515,7 +1563,7 @@ async function removeCarton(code, row) {
    積んでいる途中のパレット・未送信のパレットはシートに無いので、端末の中も見る */
 $('findBtn').onclick = function () {
   var nc = normCode($('findInput').value);
-  if (!nc.code) { showFind([{ none: true, text: '12桁の管理番号を入れてください' }]); return; }
+  if (!nc.code) { showFind([{ none: true, text: '12桁の管理番号を入力してください' }]); return; }
   $('findInput').value = '';
   doFind(nc.code);
 };
@@ -1537,7 +1585,7 @@ function doFind(code) {
       local.push({ local: true, title: '未送信のパレット', text: o.name });
     }
   });
-  showFind(local.concat([{ none: true, text: code + ' を探しています…' }]));
+  showFind(local.concat([{ none: true, text: code + ' を検索しています…' }]));
 
   api({ action: 'find', token: lsGet(KEY.token), code: code }).then(function (r) {
     if (!r.ok) {
@@ -1553,7 +1601,7 @@ function doFind(code) {
     else all.unshift({ none: true, text: code + ' の結果' });
     showFind(all);
   }).catch(function () {
-    showFind(local.concat([{ none: true, text: '探せませんでした。電波を確認してください' }]));
+    showFind(local.concat([{ none: true, text: '検索できませんでした。通信状況を確認してください' }]));
   });
 }
 
@@ -1587,7 +1635,7 @@ $('manual').addEventListener('keydown', function (e) {
    接続先URL・ログイン状態・送信待ちは端末の localStorage に置く。
    URLはリポジトリに書かない（公開なので、書くと誰でも叩ける）。初回だけ画面で貼ってもらう。
    パスワードは端末に残さない。ログインで受け取った期限付きのトークンだけを持つ。 */
-var KEY = { api: 'scan.api', token: 'scan.token', user: 'scan.user', master: 'scan.master', outbox: 'scan.outbox', printer: 'scan.printer', kanban: 'scan.kanban', place: 'scan.place', places: 'scan.places' };
+var KEY = { api: 'scan.api', token: 'scan.token', user: 'scan.user', master: 'scan.master', outbox: 'scan.outbox', printer: 'scan.printer', kanban: 'scan.kanban', place: 'scan.place', places: 'scan.places', carrier: 'scan.carrier', recent: 'scan.recent' };
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 
@@ -1619,8 +1667,8 @@ var LOGIN_MSG = {
   disabled: 'このIDは停止中です。管理者に連絡してください',
   disabled_now: '5回続けて間違えたため、このIDを停止しました。管理者に連絡してください',
   busy: '間違いが続いたため一時的に受け付けていません。しばらく待ってください',
-  no_api: '接続先URLを入れてください',
-  server: '受け口でエラーが起きました'
+  no_api: '接続先URLを入力してください',
+  server: 'サーバーでエラーが発生しました'
 };
 
 function showLogin(msg) {
@@ -1642,7 +1690,112 @@ function setMaster(list) {
   });
   lsSet(KEY.master, JSON.stringify(CARRIERS));
   renderBands();
+  /* マスタから消えた運送会社を選んだままにしない（読み取り中のパレットがある時は触らない） */
+  if (selCo && CARRIERS.length && !pallet.count && !coChoices().some(function (c) { return c.name === selCo; })) setSelCo('');
+  renderPick();
 }
+
+/* ===== 運送会社の選択 =====
+   名前で選び、名前で照合する（看板回収と同じく、配送CDの違いは問わない）。
+   一覧の上段は最近使った4社、下段は配送CD順（配送CDの無いものは最後） */
+var selCo = lsGet(KEY.carrier) || '';
+var RECENT_MAX = 4;
+function setSelCo(name) {
+  selCo = name || '';
+  lsSet(KEY.carrier, selCo || null);
+}
+function coChoices() {
+  var seen = {}, list = [];
+  CARRIERS.forEach(function (c, i) {
+    if (!c.name || seen[c.name]) return;
+    seen[c.name] = true;
+    list.push({ name: c.name, cd: c.cd || '', color: c.color || '', i: i });
+  });
+  return list.sort(function (a, b) {
+    if (!a.cd !== !b.cd) return a.cd ? -1 : 1;
+    if (a.cd && b.cd && a.cd !== b.cd) return Number(a.cd) - Number(b.cd) || (a.cd < b.cd ? -1 : 1);
+    return a.i - b.i;
+  });
+}
+function coOf(name) {
+  var l = coChoices();
+  for (var i = 0; i < l.length; i++) if (l[i].name === name) return l[i];
+  return null;
+}
+function recentCos() {
+  var r = [];
+  try { r = JSON.parse(lsGet(KEY.recent) || '[]') || []; } catch (e) {}
+  return r.filter(function (n) { return coOf(n); }).slice(0, RECENT_MAX);
+}
+function renderPick() {
+  var c = selCo ? coOf(selCo) : null;
+  var color = c ? c.color : '';
+  $('pPick').classList.toggle('unset', !selCo);
+  $('pCarrier').textContent = selCo || 'タップして選択';
+  $('pCarrier').style.color = selCo ? (color || '') : '';
+  $('pChg').textContent = selCo ? '変更' : '選択';
+  if (selCo && color) $('palletCard').style.setProperty('--pc', color);
+  else $('palletCard').style.removeProperty('--pc');
+}
+function coButton(c) {
+  var b = document.createElement('button');
+  b.type = 'button';
+  if (c.name === selCo) b.className = 'on';
+  if (c.color) b.style.setProperty('--c', c.color);
+  var nm = document.createElement('b');
+  nm.textContent = c.name;              /* 社名はシートから来るので textContent で入れる */
+  var cd = document.createElement('span');
+  cd.textContent = c.cd ? '配送CD ' + c.cd : '配送CDなし';
+  b.appendChild(nm); b.appendChild(cd);
+  b.onclick = function () { pickCo(c.name); };
+  return b;
+}
+function coGroup(host, title, list) {
+  if (!list.length) return;
+  var h = document.createElement('div');
+  h.className = 'cogrp'; h.textContent = title;
+  var g = document.createElement('div');
+  g.className = 'cogrid';
+  list.forEach(function (c) { g.appendChild(coButton(c)); });
+  host.appendChild(h); host.appendChild(g);
+}
+var toastT = null;
+function toast(msg) {
+  var t = $('toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT);
+  toastT = setTimeout(function () { t.hidden = true; }, 3500);
+}
+$('pPick').onclick = function () {
+  armAudio();
+  if (pallet.count) { toast('読み取りを始めたパレットは運送会社を変更できません。変更する場合は「破棄」してください'); return; }
+  if (!CARRIERS.length) { toast('運送会社の一覧がありません。ログインし直してください'); return; }
+  if (asking) return;
+  var host = $('coList');
+  host.innerHTML = '';
+  coGroup(host, '最近使った運送会社', recentCos().map(coOf));
+  coGroup(host, 'すべて（配送CD順）', coChoices());
+  asking = true;            /* 選んでいる間は読み取りを受け付けない */
+  $('coSel').hidden = false;
+  host.scrollTop = 0;
+};
+function closeCoSel() {
+  $('coSel').hidden = true;
+  asking = false;
+  lastCode = ''; pending = ''; pendingN = 0;
+}
+function pickCo(name) {
+  if (pallet.count) { closeCoSel(); return; }
+  setSelCo(name);
+  lsSet(KEY.recent, JSON.stringify([name].concat(recentCos().filter(function (n) { return n !== name; })).slice(0, RECENT_MAX)));
+  closeCoSel();
+  renderPick();
+  if (prnMode || kbMode) return;
+  $('band').textContent = name + ' の箱を読み取ってください';
+  $('band').style.color = '';
+  $('readout').style.borderLeftColor = 'var(--line)';
+}
+$('coSelNo').onclick = closeCoSel;
 
 function enterApp(user) {
   $('login').hidden = true;
@@ -1668,7 +1821,7 @@ $('lGo').onclick = function () {
   }
   var user = $('lUser').value.trim();
   var pass = $('lPass').value;
-  if (!user || !pass) { $('lMsg').textContent = 'ユーザーIDとパスワードを入れてください'; return; }
+  if (!user || !pass) { $('lMsg').textContent = 'ユーザーIDとパスワードを入力してください'; return; }
 
   $('lGo').disabled = true;
   $('lMsg').textContent = '';
@@ -1692,7 +1845,7 @@ $('lGo').onclick = function () {
     enterApp(r.user);
   }).catch(function (e) {
     $('lMsg').textContent = e.message === 'no_api' ? LOGIN_MSG.no_api
-      : '接続できません。電波かURLを確認してください（' + e.message + '）';
+      : '接続できません。通信状況か接続先URLを確認してください（' + e.message + '）';
   }).then(function () {
     $('lGo').disabled = false;
     $('lGo').textContent = 'ログイン';
@@ -1740,7 +1893,7 @@ function flushOutbox() {
         if (r.pallet) item.items.forEach(function (it) {
           if (!skc[it.code]) doneCodes[it.code] = { pallet: r.pallet, user: lsGet(KEY.user) || '' };
         });
-        showSendStat(r.count ? r.pallet + ' を記録（' + r.count + '件）' : '記録なし（全部確定済みでした）', sk.length ? 'bad' : 'good');
+        showSendStat(r.count ? r.pallet + ' を記録（' + r.count + '件）' : '記録なし（すべて確定済みのため）', sk.length ? 'bad' : 'good');
         /* 読んだ時点では分からなかった重複（別の人が同じ箱を先に確定していた）。シートには書いていない */
         if (sk.length) {
           raiseAlert('warn', '確定済みの箱を外しました',
@@ -1755,14 +1908,14 @@ function flushOutbox() {
       }
       if (r.error === 'auth') {
         lsSet(KEY.token, null);
-        showLogin('ログインの期限が切れました。もう一度ログインしてください（未送信分は残っています）');
+        showLogin('ログインの期限が切れました。再度ログインしてください（未送信分は残っています）');
         return;
       }
       showSendStat('送信できません（' + r.error + '）', 'bad');
     })
     .catch(function () {
       flushing = false;
-      showSendStat('送信できません。電波が戻ったら送り直します', 'bad');
+      showSendStat('送信できません。通信が回復したら再送信します', 'bad');
     });
 }
 
@@ -1774,7 +1927,7 @@ function showSendStat(msg, cls) {
   el.textContent = [msg, rest].filter(Boolean).join(' ／ ');
   if (rest && !flushing) {
     var b = document.createElement('button');
-    b.textContent = '送り直す';
+    b.textContent = '再送信';
     b.onclick = flushOutbox;
     el.appendChild(b);
   }
@@ -1803,7 +1956,7 @@ function loadToday() {
       $('todayMsg').textContent = '読み込めません（' + r.error + '）';
     }
   }).catch(function () {
-    $('todayMsg').textContent = '読み込めません。電波が戻ったら「更新」を押してください';
+    $('todayMsg').textContent = '読み込めません。通信が回復したら「更新」を押してください';
     renderToday();
   });
 }
@@ -1925,16 +2078,16 @@ function reprintButton(no) {
   b.className = 'reprint';
   b.textContent = 'ラベル再発行';
   b.onclick = async function () {
-    if (!await ask(no + ' のラベルをもう一度出しますか？', '再発行')) return;
+    if (!await ask(no + ' のラベルを再発行しますか？', '再発行')) return;
     b.disabled = true;
     b.textContent = '依頼中…';
     api({ action: 'reprint', token: lsGet(KEY.token), pallet: no }).then(function (r) {
       if (r.ok) { b.textContent = '依頼しました（' + r.count + '箱）'; return; }
       if (r.error === 'auth') { lsSet(KEY.token, null); showLogin('ログインの期限が切れました'); return; }
-      b.textContent = r.error === 'no_printer' ? 'プリンターが未登録です（「プリンターを登録」から）' : '依頼できません（' + r.error + '）';
+      b.textContent = r.error === 'no_printer' ? 'プリンターが未登録です。「プリンターを登録」から登録してください' : '依頼できません（' + r.error + '）';
       b.disabled = false;
     }).catch(function () {
-      b.textContent = '依頼できません。電波を確認してもう一度';
+      b.textContent = '依頼できません。通信状況を確認し、再度お試しください';
       b.disabled = false;
     });
   };
@@ -1955,7 +2108,7 @@ function showPrinter() {
   } else {
     el.textContent = '未登録（ラベルは出ません）';
   }
-  $('prnReg').textContent = prnMode ? 'やめる' : (mac ? '登録し直す' : 'プリンターを登録');
+  $('prnReg').textContent = prnMode ? 'キャンセル' : (mac ? '再登録' : 'プリンターを登録');
 }
 function setPrnMode(on) {
   if (on && kbMode) leaveKbMode();
@@ -1970,7 +2123,7 @@ function setPrnMode(on) {
 }
 $('prnReg').onclick = async function () {
   if (prnMode) { setPrnMode(false); return; }
-  if (pallet.count && !await ask('読み取り中のパレットはそのまま残ります。プリンターを登録しますか？', '登録する')) return;
+  if (pallet.count && !await ask('読み取り中のパレットはそのまま残ります。プリンターを登録しますか？', '登録')) return;
   setPrnMode(true);
 };
 async function readPrinterQr(raw) {
@@ -1980,7 +2133,7 @@ async function readPrinterQr(raw) {
   prnBusy = true;
   /* 12桁の数字（箱の管理番号など）も形の上では通るので、登録の前に目で確かめてもらう */
   var mac = m[1].replace(/[:-]/g, '').toUpperCase().match(/../g).join(':');
-  if (!await ask(mac + ' を自分のプリンターにしますか？', '登録する')) { prnBusy = false; return; }
+  if (!await ask(mac + ' を自分のプリンターとして登録しますか？', '登録')) { prnBusy = false; return; }
   $('band').textContent = '登録しています…';
   api({ action: 'setPrinter', token: lsGet(KEY.token), mac: m[1] }).then(function (r) {
     if (r.ok) {
@@ -1994,7 +2147,7 @@ async function readPrinterQr(raw) {
     if (r.error === 'auth') { setPrnMode(false); lsSet(KEY.token, null); showLogin('ログインの期限が切れました'); return; }
     $('band').textContent = '登録できません（' + r.error + '）';
   }).catch(function () {
-    $('band').textContent = '登録できません。電波を確認してもう一度読んでください';
+    $('band').textContent = '登録できません。通信状況を確認し、再度読み取ってください';
   }).then(function () { prnBusy = false; });
 }
 showPrinter();
@@ -2064,7 +2217,7 @@ function setKbMode(on) {
   setQrFrame(on);
   $('kbCard').hidden = !on;
   $('palletCard').hidden = on;
-  $('kbStart').textContent = on ? '終わる' : (kb.list.length ? '続きから' : '始める');
+  $('kbStart').textContent = on ? '終了' : (kb.list.length ? '再開' : '開始');
   clearAlert();
   kbLastRaw = '';
   $('code').textContent = on ? '看板のQR' : '—';
@@ -2081,18 +2234,18 @@ function leaveKbMode() {
   document.body.classList.remove('kbmode');
   $('kbCard').hidden = true;
   $('palletCard').hidden = false;
-  $('kbStart').textContent = kb.list.length ? '続きから' : '始める';
+  $('kbStart').textContent = kb.list.length ? '再開' : '開始';
 }
-$('kbStart').textContent = kb.list.length ? '続きから' : '始める';
+$('kbStart').textContent = kb.list.length ? '再開' : '開始';
 $('kbStart').onclick = async function () {
   armAudio();
   if (kbMode) { kbFinish(); return; }
-  if (pallet.count && !await ask('読み取り中のパレットはそのまま残ります。看板回収チェックを始めますか？', '始める')) return;
+  if (pallet.count && !await ask('読み取り中のパレットはそのまま残ります。看板回収チェックを開始しますか？', '開始')) return;
   setKbMode(true);
 };
 $('kbEnd').onclick = kbFinish;
 async function kbFinish() {
-  if (kb.list.length && !await ask('読んだ看板 ' + kb.list.length + ' 枚は記録されません。終わりますか？', '終わる')) return;
+  if (kb.list.length && !await ask('読んだ看板 ' + kb.list.length + ' 枚は記録されません。終了しますか？', '終了')) return;
   kb = kbNew();
   kbSave();
   kbStat('', '');
@@ -2109,8 +2262,8 @@ function readKanban(raw) {
   if (!KB_RE.test(no)) { $('band').textContent = '看板のQRではありません'; return; }
   if (kbIdx && !kbIdx[no] && kbUp[no.toUpperCase()]) no = kbUp[no.toUpperCase()];
   if (kb.list.indexOf(no) >= 0) {
-    $('band').textContent = '読み取り済みの看板です（数には足していません）';
-    raiseAlert('warn', '同じ看板', no + ' はもう読んでいます。数には足していません');
+    $('band').textContent = '読み取り済みの看板です（数に含めていません）';
+    raiseAlert('warn', '同じ看板', no + ' は読み取り済みです。数に含めていません');
     return;
   }
   if (kb.list.length >= KB_MAX) { $('band').textContent = '1回に読めるのは ' + KB_MAX + ' 枚までです。いったん確定してください'; return; }
@@ -2211,7 +2364,7 @@ function kbSync() {
     if (!kbSending) kbStat('', '');
   }).catch(function () {
     if (kb !== mine) return;
-    kbStat('通信できません。電波が戻ったら自動で確認します', 'bad');
+    kbStat('通信できません。通信が回復したら自動で確認します', 'bad');
     kbTimer = setTimeout(kbSync, 5000);
   }).then(function () {
     kbBusy = false;
@@ -2255,10 +2408,10 @@ function kbWarn() {
   var it = bad[bad.length - 1];
   if (it.state === 'collected') {
     $('band').textContent = '回収済みの看板です';
-    raiseAlert('warn', '回収済みの看板', it.pallet + ' は ' + mdhm(it.at) + ' に回収済みです' + (it.by ? '（' + it.by + '）' : '') + '。数には足していません');
+    raiseAlert('warn', '回収済みの看板', it.pallet + ' は ' + mdhm(it.at) + ' に回収済みです' + (it.by ? '（' + it.by + '）' : '') + '。数に含めていません');
   } else {
     $('band').textContent = '記録にない看板です';
-    raiseAlert('warn', '記録にない看板', it.pallet + ' はスキャン記録にありません。数には足していません');
+    raiseAlert('warn', '記録にない看板', it.pallet + ' はスキャン記録にありません。数に含めていません');
   }
 }
 function mdhm(ms) {
@@ -2299,7 +2452,7 @@ function kbRender() {
     var c = tr.insertCell(); c.className = 'c'; c.textContent = no;
     tr.insertCell().textContent = st;
     var b = document.createElement('button');
-    b.className = 'rm'; b.textContent = '×'; b.setAttribute('aria-label', no + ' を外す');
+    b.className = 'rm'; b.textContent = '×'; b.setAttribute('aria-label', no + ' を削除');
     b.onclick = function () {
       kb.list = kb.list.filter(function (x) { return x !== no; });
       delete kb.info[no]; delete kb.alerted[no]; delete kbAsked[no];
@@ -2316,8 +2469,8 @@ function kbRender() {
   box.hidden = !kb.base || !kb.left;
   if (box.hidden) return;
   $('kbLeftSum').textContent = kb.left.length
-    ? 'まだ戻っていない看板（' + kb.base + '）' + kb.left.length + ' 枚'
-    : 'まだ戻っていない看板（' + kb.base + '）はありません';
+    ? '未回収の看板（' + kb.base + '）' + kb.left.length + ' 枚'
+    : '未回収の看板（' + kb.base + '）はありません';
   var lb = $('kbLeft');
   lb.innerHTML = '';
   kb.left.forEach(function (p) {
@@ -2332,7 +2485,7 @@ $('kbCommit').onclick = async function () {
   armAudio();
   var t = kbTotals();
   if (!t.pallets || t.mixed || t.wait) return;
-  if (!await ask(kb.base + '\n看板 ' + t.pallets + ' 枚・' + t.boxes + ' 箱で回収を確定しますか？', '確定する')) return;
+  if (!await ask(kb.base + '\n看板 ' + t.pallets + ' 枚・' + t.boxes + ' 箱で回収を確定しますか？', '確定')) return;
   kbSending = true;
   kbRender();
   kbStat('記録しています…', '');
@@ -2358,7 +2511,7 @@ $('kbCommit').onclick = async function () {
     $('band').textContent = '回収を記録しました';
     kbStat('回収を記録しました：' + r.carrier + '  看板 ' + n + ' 枚・' + b + ' 箱。続けて次の看板を読めます', 'good');
   }).catch(function () {
-    kbStat('通信できません。電波を確認して、もう一度「回収を確定」を押してください', 'bad');
+    kbStat('通信できません。通信状況を確認し、再度「回収を確定」を押してください', 'bad');
   }).then(function () {
     kbSending = false;
     kbRender();
@@ -2400,7 +2553,7 @@ $('todayAll').onchange = function () { todayOpen = {}; loadToday(); };
     }
   }).catch(function () {
     /* 電波が無くても、前回のマスタがあればスキャンはできる。送信は後で */
-    if (!cached || !cached.length) showLogin('接続できません。電波を確認してください');
+    if (!cached || !cached.length) showLogin('接続できません。通信状況を確認してください');
   });
 })();
 </script>
